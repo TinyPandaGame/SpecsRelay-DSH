@@ -1495,6 +1495,23 @@ ${listLines(handoff.open_questions)}`;
         useSessions
       }) {
         const [viewMode, setViewMode] = useState(mode);
+        const [organizerMode, setOrganizerMode] = useState("dsh");
+        const [fallbackRequest, setFallbackRequest] = useState(undefined);
+        const webRun = useRef(null);
+        const cancelWebRun = () => {
+          const run = webRun.current;
+          if (!run) return;
+          run.cancelled = true;
+          if (run.id) void browserRequest("/web-organizer/cancel", { runId: run.id, sessionId: run.sessionId }).catch(() => {});
+        };
+        useEffect(() => {
+          let cancelled = false;
+          void browserRequest("/organizer-settings").then(({ settings }) => {
+            if (!cancelled) setOrganizerMode(settings?.mode === "web" ? "web" : "dsh");
+          }).catch(() => {});
+          return () => { cancelled = true; cancelWebRun(); };
+        }, [sessionId]);
+
         const [busy, setBusy] = useState("");
         const [browserState, setBrowserState] = useState("starting");
         const officialContainerRef = useRef(null);
@@ -1774,6 +1791,7 @@ ${listLines(handoff.open_questions)}`;
         }, []);
 
         const closeView = () => {
+          cancelWebRun();
           if (loadedStorageKey === storageKey) {
             void writeWorkspaceState(storageKey, workspaceState).catch(() => {});
           }
@@ -1846,12 +1864,40 @@ ${listLines(handoff.open_questions)}`;
           };
         }, [browserState, compactLayout, compactPane]);
 
-        const organizeSources = async (kind, sourceItems, extra = {}) => {
+        const organizeSources = async (kind, sourceItems, extra = {}, selectedMode = organizerMode) => {
           if (sourceItems.length === 0) return;
           const fingerprint = sourcesFingerprint(sourceItems);
+          if (webRun.current && !webRun.current.finished) return;
+          setFallbackRequest(undefined);
           setBusy(kind);
           setMessage("");
           try {
+            let data;
+            if (selectedMode === "web") {
+              const run = { sessionId, cancelled: false, finished: false };
+              webRun.current = run;
+              try {
+                const capture = officialBrowser ? await (await officialBrowser).capture() : undefined;
+                let step = await browserRequest("/web-organizer/start", {
+                  sessionId, sourceUrl: sourceItems[0]?.url, capture, ...extra
+                });
+                run.id = step.runId;
+                while (!step.done) {
+                  if (run.cancelled) throw new Error("网页整理已取消。");
+                  const result = officialBrowser ? await (await officialBrowser).send(step.expression) : undefined;
+                  if (run.cancelled) throw new Error("网页整理已取消。");
+                  step = await browserRequest("/web-organizer/step", {
+                    sessionId, runId: run.id, sequence: step.sequence, result
+                  });
+                  if (step.phase === "wait") await new Promise((resolve) => setTimeout(resolve, 1000));
+                }
+                if (run.cancelled) throw new Error("网页整理已取消。");
+                data = step;
+              } finally {
+                run.finished = true;
+                if (run.id) void browserRequest("/web-organizer/cancel", { runId: run.id, sessionId }).catch(() => {});
+              }
+            } else {
             const response = await fetch(`${API}/organize`, {
               method: "POST",
               headers: { "content-type": "application/json" },
@@ -1862,9 +1908,10 @@ ${listLines(handoff.open_questions)}`;
               }),
               signal: AbortSignal.timeout(190000)
             });
-            const data = await response.json();
+            data = await response.json();
             if (!response.ok) {
               throw new Error(data.error || `HTTP ${response.status}`);
+            }
             }
             setSummary(data.handoff);
             setOrganizerRoute({
@@ -1882,9 +1929,11 @@ ${listLines(handoff.open_questions)}`;
             setMessage(
               data.requiresClarification
                 ? "需求分析 Skill 已完成强化，但仍有需要你确认的产品决定。"
+                : selectedMode === "web" ? "已由 DeepSeek 网页完成需求整理，未调用模型 API。"
                 : `已使用 ${data.skill?.name || "SpecsRelay 需求分析 Skill"}，并由 DSH 的 ${data.provider} · ${data.model} 完成需求整理。`
             );
           } catch (error) {
+            if (selectedMode === "web" && !webRun.current?.cancelled) setFallbackRequest({ kind, sourceItems, extra });
             setMessageKind("error");
             setMessage(error instanceof Error ? error.message : String(error));
           } finally {
@@ -2178,6 +2227,7 @@ ${listLines(handoff.open_questions)}`;
                   icon: h(IconRefreshOutline16),
                   size: "sm",
                   variant: "toolbar",
+                  disabled: Boolean(busy),
                   onClick: () => void startBrowser({ reload: true })
                 },
                 "刷新网页"
@@ -2309,12 +2359,13 @@ ${listLines(handoff.open_questions)}`;
                   currentWorkspace && h(Button, {
                     size: "sm",
                     variant: "ghost",
+                    disabled: Boolean(busy),
                     onClick: () => {
                       setPanel("workbench");
                       setViewMode((current) => current === "clarification" ? "workbench" : "clarification");
                     }
                   }, viewMode === "clarification" ? "返回交接" : "需求澄清"),
-                  viewMode !== "clarification" && h(Pill, { active: true }, "DSH 模型"),
+                  viewMode !== "clarification" && h(Pill, { active: true }, organizerMode === "web" ? "DeepSeek 网页" : "DSH 模型"),
                   viewMode !== "clarification" && h(
                     Button,
                     {
@@ -2403,17 +2454,40 @@ ${listLines(handoff.open_questions)}`;
                             padding: "0 10px"
                           }
                         },
-                        h(StateDot, { state: organizerRoute.model ? "done" : "warning" }),
+                        h(StateDot, { state: organizerMode === "web" || organizerRoute.model ? "done" : "warning" }),
                         h(
                           "strong",
                           { style: { fontSize: 12, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } },
-                          organizerRoute.model
+                          organizerMode === "web" ? "整理来源：DeepSeek 网页当前模型" : organizerRoute.model
                             ? `需求模型：DeepSeek · ${organizerRoute.model}`
                             : "正在读取 DSH 当前需求模型"
                         ),
-                        h(Pill, { active: true, style: { marginLeft: "auto" } }, "DSH 提供")
+                        h(Pill, { active: true, style: { marginLeft: "auto" } }, organizerMode === "web" ? "零 API" : "DSH 提供")
                       ),
-                      h(EnhancementSettings, { busy, onSaving: (saving) => setBusy(saving ? "enhancement-settings" : "") }),
+                      h("label", { style: { display: "grid", gap: 6 } }, "整理方式",
+                        h("select", {
+                          "aria-label": "整理方式", value: organizerMode, disabled: Boolean(busy),
+                          onChange: async (event) => {
+                            const next = event.target.value;
+                            setBusy("organizer-settings");
+                            try {
+                              const response = await fetch(`${API}/organizer-settings`, {
+                                method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: next })
+                              });
+                              const data = await response.json();
+                              if (!response.ok) throw new Error(data.error || "保存失败");
+                              setOrganizerMode(data.settings.mode);
+                              setFallbackRequest(undefined);
+                            } catch (error) { setMessageKind("error"); setMessage(error.message); }
+                            finally { setBusy(""); }
+                          }
+                        }, h("option", { value: "dsh" }, "DSH 模型（现有）"), h("option", { value: "web" }, "DeepSeek 网页"))),
+                      organizerMode === "web" && h("div", { style: { fontSize: 12 } }, "通过左侧网页整理，不调用模型 API；指令和修正会出现在原对话中。"),
+                      organizerMode === "dsh" && h(EnhancementSettings, { busy, onSaving: (saving) => setBusy(saving ? "enhancement-settings" : "") }),
+                      fallbackRequest && h(Button, {
+                        disabled: Boolean(busy), onClick: () => void organizeSources(fallbackRequest.kind, fallbackRequest.sourceItems, fallbackRequest.extra, "dsh")
+                      }, "改用 DSH 模型整理（调用 API）"),
+                      busy && webRun.current && !webRun.current.finished && h(Button, { onClick: cancelWebRun }, "取消网页整理"),
                       message &&
                         h(
                           "div",

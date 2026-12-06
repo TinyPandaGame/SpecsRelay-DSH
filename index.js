@@ -28,6 +28,7 @@ import {
   suggestClarificationQuestion
 } from "./lib/clarification.js";
 import { createSwitchableDesktopBrowserHost, DEEPSEEK_CAPTURE_EXPRESSION, buildDeepSeekSendExpression } from "./lib/native-browser.js";
+import { createWebOrganizer, ORGANIZER_SETTINGS_KEY, organizerSettings } from "./lib/web-organizer.js";
 import { officialCapture } from "./lib/official-capture.js";
 import {
   createWorkspaceStore,
@@ -1082,6 +1083,43 @@ function registerBrowserRoutes(ctx, inbox, captures, browser, workspaces, autoCo
     return false;
   };
 
+  const webOrganizer = createWebOrganizer({
+    browser, loadSkill: loadPackagedRequirementSkill, sourcePrompt: buildOrganizerSourcePrompt,
+    sessionProject: (id) => ctx.agents.get(id)?.session?.header?.cwd || ""
+  });
+  const disposeWebOrganizer = ["start", "step", "cancel"].map((operation) => ctx.webServer.register({
+    kind: "exact", path: `/specsrelay/v1/web-organizer/${operation}`,
+    handler: async (req, res) => {
+      if (!requireBrowserClient(req, res)) return;
+      if (req.method !== "POST") {
+        res.setHeader("allow", "POST"); jsonResponse(res, 405, { error: "Method not allowed." }); return;
+      }
+      try {
+        const value = await readJsonBody(req, MAX_OFFICIAL_CAPTURE_BODY_BYTES);
+        jsonResponse(res, 200, await webOrganizer[operation](value));
+      } catch (error) {
+        jsonResponse(res, 400, { error: error instanceof Error ? error.message : String(error), canFallback: true });
+      }
+    }
+  }));
+  const disposeOrganizerSettings = ctx.webServer.register({
+    kind: "exact", path: "/specsrelay/v1/organizer-settings",
+    handler: async (req, res) => {
+      if (!requireBrowserClient(req, res)) return;
+      try {
+        if (req.method === "GET") {
+          jsonResponse(res, 200, { settings: organizerSettings((await workspaces.read(ORGANIZER_SETTINGS_KEY))?.state) });
+        } else if (req.method === "PUT") {
+          const settings = organizerSettings(await readJsonBody(req, 1024));
+          await workspaces.write(ORGANIZER_SETTINGS_KEY, settings);
+          jsonResponse(res, 200, { settings });
+        } else {
+          res.setHeader("allow", "GET, PUT"); jsonResponse(res, 405, { error: "Method not allowed." });
+        }
+      } catch (error) { jsonResponse(res, 400, { error: error.message }); }
+    }
+  });
+
   const disposeInbox = ctx.webServer.register({
     kind: "exact",
     path: "/specsrelay/v1/handoffs",
@@ -1498,6 +1536,9 @@ function registerBrowserRoutes(ctx, inbox, captures, browser, workspaces, autoCo
     }
   });
   return async () => {
+    webOrganizer.dispose();
+    disposeWebOrganizer.forEach((dispose) => dispose());
+    disposeOrganizerSettings();
     disposeOfficialModule();
     disposeOfficialScript();
     disposeClarificationResult();
