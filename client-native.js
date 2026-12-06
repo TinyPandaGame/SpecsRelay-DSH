@@ -1497,11 +1497,14 @@ ${listLines(handoff.open_questions)}`;
         const [viewMode, setViewMode] = useState(mode);
         const [organizerMode, setOrganizerMode] = useState("dsh");
         const [fallbackRequest, setFallbackRequest] = useState(undefined);
+        const [contextApproval, setContextApproval] = useState(undefined);
         const webRun = useRef(null);
         const cancelWebRun = () => {
           const run = webRun.current;
           if (!run) return;
           run.cancelled = true;
+          run.resolveApproval?.(undefined);
+          setContextApproval(undefined);
           if (run.id) void browserRequest("/web-organizer/cancel", { runId: run.id, sessionId: run.sessionId }).catch(() => {});
         };
         useEffect(() => {
@@ -1884,6 +1887,22 @@ ${listLines(handoff.open_questions)}`;
                 run.id = step.runId;
                 while (!step.done) {
                   if (run.cancelled) throw new Error("网页整理已取消。");
+                  if (step.phase === "approval") {
+                    const confirmed = await new Promise((resolve) => {
+                      run.resolveApproval = resolve;
+                      setContextApproval({ ...step, decide: resolve });
+                    });
+                    run.resolveApproval = undefined;
+                    setContextApproval(undefined);
+                    if (run.cancelled || confirmed === undefined) throw new Error("网页整理已取消。");
+                    const probe = officialBrowser ? await (await officialBrowser).send(step.probeExpression) : undefined;
+                    if (run.cancelled) throw new Error("网页整理已取消。");
+                    step = await browserRequest("/web-organizer/approve", {
+                      sessionId, runId: run.id, sequence: step.sequence,
+                      approvalId: step.approvalId, confirmed, probe
+                    });
+                    continue;
+                  }
                   const result = officialBrowser ? await (await officialBrowser).send(step.expression) : undefined;
                   if (run.cancelled) throw new Error("网页整理已取消。");
                   step = await browserRequest("/web-organizer/step", {
@@ -2484,6 +2503,14 @@ ${listLines(handoff.open_questions)}`;
                         }, h("option", { value: "dsh" }, "DSH 模型（现有）"), h("option", { value: "web" }, "DeepSeek 网页"))),
                       organizerMode === "web" && h("div", { style: { fontSize: 12 } }, "通过左侧网页整理，不调用模型 API；指令和修正会出现在原对话中。"),
                       organizerMode === "dsh" && h(EnhancementSettings, { busy, onSaving: (saving) => setBusy(saving ? "enhancement-settings" : "") }),
+                      contextApproval && h("section", { "aria-label": "确认读取本地上下文", style: { border: "1px solid var(--dsw-alias-border-subtle)", padding: 12, borderRadius: 8 } },
+                        h("strong", null, "DeepSeek 请求读取本地上下文"),
+                        h("p", null, `项目：${contextApproval.projectPath}`),
+                        h("p", null, "点击确认后，将只读获取以下内容并发送到左侧 DeepSeek 网页。每个文件最多 32 KiB；本次合计最多 64 KiB。"),
+                        h("ul", null, ...contextApproval.requests.map((request, index) => h("li", { key: index },
+                          `${request.type === "read_file" ? "读取文件" : "列出目录"}：${request.path}`))),
+                        h(Button, { onClick: () => contextApproval.decide(true) }, "确认读取并回发"),
+                        h(Button, { onClick: () => contextApproval.decide(false) }, "拒绝读取")),
                       fallbackRequest && h(Button, {
                         disabled: Boolean(busy), onClick: () => void organizeSources(fallbackRequest.kind, fallbackRequest.sourceItems, fallbackRequest.extra, "dsh")
                       }, "改用 DSH 模型整理（调用 API）"),

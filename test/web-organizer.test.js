@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 import test from "node:test";
-import { createWebOrganizer, organizerSettings, buildReplyProbeExpression } from "../lib/web-organizer.js";
+import { createWebOrganizer, organizerSettings, buildReplyProbeExpression, isWebOrganizerRequestAllowed } from "../lib/web-organizer.js";
 import { createDesktopBrowserHost } from "../lib/native-browser.js";
 const url = "https://chat.deepseek.com/a/chat/s/test";
 const handoff = { ...JSON.parse(await readFile(new URL("fixtures/long-conversation-handoff.json", import.meta.url))), open_questions: [], ready_for_execution: true };
-function harness(official = true) {
+function harness(official = true, readContext) {
   let time = 0, project = "/project", pending;
   const expressions = [];
   const capture = { url, messages: [{ role: "user", content: "做离线笔记" }] };
@@ -14,7 +14,7 @@ function harness(official = true) {
     evaluate: async expression => { expressions.push(expression); return pending ?? capture; }
   }) });
   const service = createWebOrganizer({ browser, loadSkill: async () => ({ content: "TEST_SKILL_RULES" }),
-    sourcePrompt: (_text, request) => JSON.stringify(request.previousHandoff), sessionProject: () => project, now: () => time });
+    sourcePrompt: (_text, request) => JSON.stringify(request.previousHandoff), sessionProject: () => project, now: () => time, readContext });
   const start = (extra = {}) => service.start({ sessionId: "s", ...(official ? { capture } : {}), ...extra });
   const step = (action, result) => { pending = result; return service.step({ sessionId: "s", runId: action.runId, sequence: action.sequence, ...(official ? { result } : {}) }); };
   const response = async (action, content, overrides = {}) => {
@@ -25,10 +25,12 @@ function harness(official = true) {
     time += 2100;
     action = await step(action, probe);
     if (action.phase !== "capture") return action;
-    return step(action, { url, messages: [...capture.messages,
+    action = await step(action, { url, messages: [...capture.messages,
       { role: "user", content: marker }, { role: "assistant", content }] });
+    assert.equal(action.phase, "verify");
+    return step(action, probe);
   };
-  return { service, start, step, response, expressions, project: value => { project = value; }, advance: ms => { time += ms; } };
+  return { service, start, step, response, expressions, setPage: value => { pending = value; }, project: value => { project = value; }, advance: ms => { time += ms; } };
 }
 for (const official of [true, false]) test(`${official ? "official" : "native"} webpage organizes with skill, JSON and no API dependency`, async () => {
   const app = harness(official);
@@ -95,4 +97,68 @@ test("probe uses the final assistant turn and explicit completion controls", () 
   assert.equal(result.completed, true);
   assert.equal(result.markerFound, true);
   assert.equal(result.reply, "answer");
+});
+
+for (const official of [true, false]) test(`${official ? "official" : "native"} local requests pause until matching user confirmation`, async () => {
+  let reads = 0;
+  const app = harness(official, async (root, requests, options) => {
+    reads++; assert.equal(root, "/project"); assert.equal(options.confirmed, true);
+    return [{ ...requests[0], content: "safe project facts" }];
+  });
+  const content = '<specsrelay-request type="read_file" path="README.md"/>';
+  const approval = await app.response(await app.start(), content);
+  assert.equal(approval.phase, "approval"); assert.equal(reads, 0);
+  await assert.rejects(app.step(approval, {}), /必须先/);
+  await assert.rejects(app.service.approve({ ...approval, sessionId: "s", approvalId: "wrong", confirmed: true }), /确认已失效/);
+  assert.equal(reads, 0);
+  const probe = { url, markerFound: true, reply: content, streaming: false, completed: true };
+  app.setPage(probe);
+  const sent = await app.service.approve({ ...approval, sessionId: "s", confirmed: true, probe });
+  assert.equal(reads, 1); assert.match(sent.expression, /safe project facts/);
+  await assert.rejects(app.service.approve({ ...approval, sessionId: "s", confirmed: true, probe }), /确认已失效/);
+  assert.equal(reads, 1);
+});
+test("denial, changed page and expired consent never read files", async () => {
+  for (const mode of ["deny", "changed", "expired"]) {
+    let reads = 0;
+    const app = harness(true, async () => { reads++; return []; });
+    const content = '<specsrelay-request type="list_dir" path="src"/>';
+    const approval = await app.response(await app.start(), content);
+    const request = { ...approval, sessionId: "s", confirmed: mode !== "deny",
+      probe: { url: mode === "changed" ? url + "-other" : url, markerFound: true, reply: content, streaming: false, completed: true } };
+    if (mode === "expired") app.advance(600001);
+    if (mode === "deny") assert.match((await app.service.approve(request)).expression, /未执行读取/);
+    else await assert.rejects(app.service.approve(request));
+    assert.equal(reads, 0);
+  }
+});
+
+test("web origins cannot bypass consent routes by using a loopback socket", () => {
+  const req = (headers) => ({ method: "POST", socket: { remoteAddress: "127.0.0.1" }, headers: { "content-type": "application/json", host: "127.0.0.1:43120", ...headers } });
+  for (const origin of ["https://chat.deepseek.com", "https://evil.example", "null", "dsh-app://evil"]) assert.equal(isWebOrganizerRequestAllowed(req({ origin })), false);
+  assert.equal(isWebOrganizerRequestAllowed(req({ origin: "dsh-app://app", "sec-fetch-site": "cross-site" })), true);
+  assert.equal(isWebOrganizerRequestAllowed(req({ origin: "http://127.0.0.1:43120", "sec-fetch-site": "same-origin" })), true);
+  assert.equal(isWebOrganizerRequestAllowed(req({ "content-type": "text/plain" })), false);
+});
+
+test("valid Specs may describe the read protocol without requesting local access", async () => {
+  const app = harness(true, async () => assert.fail("no read requested"));
+  const result = await app.response(await app.start(), JSON.stringify({ ...handoff,
+    context: '支持 <specsrelay-request type="read_file" path="README.md"/> 协议' }));
+  assert.equal(result.done, true);
+});
+
+test("structured capture may remove toolbar labels, but a changing post-capture probe is rejected", async () => {
+  for (const changed of [false, true]) {
+    const app = harness();
+    let action = await app.start();
+    const marker = action.expression.match(/【SpecsRelay 整理 [a-f0-9-]+】/)[0];
+    action = await app.step(action, { url, sent: true });
+    const content = JSON.stringify(handoff);
+    const probe = { url, markerFound: true, streaming: false, completed: true, reply: "JSON\n复制\n" + content };
+    action = await app.step(action, probe); app.advance(2100); action = await app.step(action, probe);
+    action = await app.step(action, { url, messages: [{ role: "user", content: marker }, { role: "assistant", content: "```json\n" + content + "\n```" }] });
+    if (changed) await assert.rejects(app.step(action, { ...probe, reply: content + "changed" }), /抓取期间/);
+    else assert.equal((await app.step(action, probe)).done, true);
+  }
 });

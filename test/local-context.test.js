@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { mkdtemp, mkdir, writeFile, symlink, link, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { parseLocalContextRequests, readApprovedContext } from "../lib/local-context.js";
+async function fixture(t) {
+  const base = await mkdtemp(path.join(tmpdir(), "specsrelay-context-"));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const root = path.join(base, "project"); await mkdir(root);
+  await writeFile(path.join(root, "README.md"), "项目说明\n只读上下文");
+  await mkdir(path.join(root, "src")); await writeFile(path.join(root, "src", "app.js"), "export const name = 'app';");
+  return { base, root };
+}
+const read = name => ({ type: "read_file", path: name });
+const confirmed = { confirmed: true };
+test("protocol accepts only bounded standalone tags, never examples or extra operations", () => {
+  assert.deepEqual(parseLocalContextRequests('<specsrelay-request type="read_file" path="README.md"/>'), [read("README.md")]);
+  assert.equal(parseLocalContextRequests('{"objective":"normal"}'), null);
+  assert.equal(parseLocalContextRequests('Example: <specsrelay-request type="read_file" path="README.md"/>'), null);
+  assert.equal(parseLocalContextRequests(JSON.stringify({ context: '<specsrelay-request type="read_file" path="README.md"/>' })), null);
+  for (const text of [
+    '<specsrelay-request type="exec" path="echo"/>',
+    '<specsrelay-request type="read_file" path="README.md" approved="true"/>',
+    '<specsrelay-request type="read_file" path="README.md"/>'.repeat(4)
+  ]) assert.throws(() => parseLocalContextRequests(text), /无效/);
+});
+test("no confirmation means no filesystem access; approved file and directory are bounded", async (t) => {
+  const { root } = await fixture(t);
+  await assert.rejects(readApprovedContext("/does-not-exist", [read("README.md")]), /必须先/);
+  await writeFile(path.join(root, ".env"), "TOP_SECRET");
+  const result = await readApprovedContext(root, [read("README.md"), { type: "list_dir", path: "." }], confirmed);
+  assert.equal(result[0].content, "项目说明\n只读上下文");
+  assert.equal(result[1].content, "README.md\nsrc/");
+});
+test("rejects escapes, encoded paths, hidden directories and sensitive names", async (t) => {
+  const { root } = await fixture(t);
+  for (const name of ["../other", "/etc/passwd", "C:\\secret", "src/../../other", "%2e%2e/secret", "src//app.js", ".env", ".env.example", ".git/config", ".ssh/id_rsa", "secrets.json", "credentials.txt", "key.pem", "auth.key", "a\u0000.md"]) {
+    await assert.rejects(readApprovedContext(root, [read(name)], confirmed), /无效|禁止/);
+  }
+});
+test("rejects symlinks, symlink parents and hard links, including replacements after request creation", async (t) => {
+  const { root, base } = await fixture(t);
+  await writeFile(path.join(base, "outside.txt"), "outside");
+  await symlink(path.join(base, "outside.txt"), path.join(root, "linked.txt"));
+  await symlink(base, path.join(root, "parent"));
+  await link(path.join(base, "outside.txt"), path.join(root, "hard.txt"));
+  for (const name of ["linked.txt", "parent/outside.txt", "hard.txt"]) await assert.rejects(readApprovedContext(root, [read(name)], confirmed), /链接/);
+  const requests = parseLocalContextRequests('<specsrelay-request type="read_file" path="README.md"/>');
+  await rm(path.join(root, "README.md")); await symlink(path.join(base, "outside.txt"), path.join(root, "README.md"));
+  await assert.rejects(readApprovedContext(root, requests, confirmed), /链接/);
+});
+test("oversized, binary, credential-bearing and excessive directories are rejected", async (t) => {
+  const { root } = await fixture(t);
+  for (const [name, content, error] of [["big.txt", "x".repeat(32769), /过大/], ["binary.txt", "abc\0def", /文本/],
+    ["notes.txt", "sk-" + "x".repeat(28), /凭据/], ["settings.json", '{"password":"my-private-value"}', /凭据/],
+    ["private.txt", "-----BEGIN RSA PRIVATE KEY-----", /凭据/]]) {
+    await writeFile(path.join(root, name), content);
+    await assert.rejects(readApprovedContext(root, [read(name)], confirmed), error);
+  }
+  await Promise.all(Array.from({ length: 201 }, (_, n) => writeFile(path.join(root, "src", `${n}.txt`), "x")));
+  await assert.rejects(readApprovedContext(root, [{ type: "list_dir", path: "src" }], confirmed), /200/);
+  for (const name of ["one.txt", "two.txt", "three.txt"]) await writeFile(path.join(root, name), "汉".repeat(10000));
+  await assert.rejects(readApprovedContext(root, [read("one.txt"), read("two.txt"), read("three.txt")], confirmed), /64 KiB/);
+});

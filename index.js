@@ -28,7 +28,7 @@ import {
   suggestClarificationQuestion
 } from "./lib/clarification.js";
 import { createSwitchableDesktopBrowserHost, DEEPSEEK_CAPTURE_EXPRESSION, buildDeepSeekSendExpression } from "./lib/native-browser.js";
-import { createWebOrganizer, ORGANIZER_SETTINGS_KEY, organizerSettings } from "./lib/web-organizer.js";
+import { createWebOrganizer, isWebOrganizerRequestAllowed, ORGANIZER_SETTINGS_KEY, organizerSettings } from "./lib/web-organizer.js";
 import { officialCapture } from "./lib/official-capture.js";
 import {
   createWorkspaceStore,
@@ -1087,10 +1087,11 @@ function registerBrowserRoutes(ctx, inbox, captures, browser, workspaces, autoCo
     browser, loadSkill: loadPackagedRequirementSkill, sourcePrompt: buildOrganizerSourcePrompt,
     sessionProject: (id) => ctx.agents.get(id)?.session?.header?.cwd || ""
   });
-  const disposeWebOrganizer = ["start", "step", "cancel"].map((operation) => ctx.webServer.register({
+  const disposeWebOrganizer = ["start", "step", "approve", "cancel"].map((operation) => ctx.webServer.register({
     kind: "exact", path: `/specsrelay/v1/web-organizer/${operation}`,
     handler: async (req, res) => {
       if (!requireBrowserClient(req, res)) return;
+      if (!isWebOrganizerRequestAllowed(req)) { jsonResponse(res, 403, { error: "DSH 界面请求限定。" }); return; }
       if (req.method !== "POST") {
         res.setHeader("allow", "POST"); jsonResponse(res, 405, { error: "Method not allowed." }); return;
       }
@@ -1106,6 +1107,7 @@ function registerBrowserRoutes(ctx, inbox, captures, browser, workspaces, autoCo
     kind: "exact", path: "/specsrelay/v1/organizer-settings",
     handler: async (req, res) => {
       if (!requireBrowserClient(req, res)) return;
+      if (!isWebOrganizerRequestAllowed(req)) { jsonResponse(res, 403, { error: "DSH 界面请求限定。" }); return; }
       try {
         if (req.method === "GET") {
           jsonResponse(res, 200, { settings: organizerSettings((await workspaces.read(ORGANIZER_SETTINGS_KEY))?.state) });
