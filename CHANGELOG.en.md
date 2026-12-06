@@ -2,6 +2,15 @@
 
 [简体中文](CHANGELOG.md) | English
 
+## 0.12.0 — 2026-12-06
+
+- Add persistent DSH model / DeepSeek webpage organization settings. Web mode uses the bundled analysis rules and Handoff v1 validation, waits for completion and allows at most two formatting repairs. API fallback requires an explicit user action. Official browser bridge and community native panels share the workflow; web mode bypasses enhancement services.
+- Harden sending with the native textarea setter and input/change events, contenteditable insertText, verified input, enabled explicit send-selector fallbacks, draft protection, conversation binding and duplicate-click prevention.
+- Add a read-only local-context protocol with per-round user consent: project-root boundaries, hidden/sensitive-file rejection, link/credential checks, size limits, expiring single-use confirmation and origin checks on new routes. Denial performs no reads. Results return only to the bound DeepSeek conversation.
+- Compact continuation input and final packets by removing repeated material and long code blocks. Report source/input/packet character counts while preserving correction order, packet fields, source fingerprints and verify-first behavior.
+- Preserve zero dependencies, ESM, PROTOCOL_VERSION=1, existing ingress routes and bridge descriptor fields. No external project code was introduced.
+- Validation: all 129 `node --test` tests pass (zero failures/skips), covering simulated pages, both host workflows, consent UI, security boundaries and continuation compression. Signed-in end-to-end acceptance in official/community Desktop remains manual. Character reduction is not a measured token-saving claim.
+
 ## 0.11.2 — 2026-09-25
 
 - Requirement analysis checks user confirmation, plan/scope alignment, acceptance/verification coverage, and remaining questions/readiness against the existing handoff fields before returning output. Organization calls and output fields stay unchanged. Automated tests cover Skill delivery and integration; semantic quality still requires the documented acceptance examples.

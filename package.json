@@ -1,6 +1,6 @@
 {
   "name": "@specsrelay/dsh-deepseek",
-  "version": "0.11.2",
+  "version": "0.12.0",
   "description": "Native DeepSeek conversation capture, requirement analysis, and DSH Desktop handoff.",
   "type": "module",
   "main": "index.js",
@@ -34,6 +34,8 @@
     "cordis.patch.yml",
     "README.md",
     "README.en.md",
+    "CHANGELOG.md",
+    "CHANGELOG.en.md",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
     "third_party"

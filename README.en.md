@@ -22,7 +22,7 @@ Enhancement is off by default. Expand its sidebar settings, choose a service and
 
 ## Quick install
 
-**Official DeepSeek Harness Desktop**: open the app's **Plugins** page, install `github:TinyPandaGame/SpecsRelay-DSH`, then restart. Configure a working DSH model first. Official Desktop uses its built-in browser API and needs no community native-page patch.
+**Official DeepSeek Harness Desktop**: open the app's **Plugins** page, install `github:TinyPandaGame/SpecsRelay-DSH`, then restart. Official Desktop uses its built-in browser API and needs no community native-page patch.
 
 **Community DSH Desktop by anywhere-labs**: the client must provide `desktopWebPanels`; see [repair and upgrade checks](docs/desktop-native-repair.md). Run:
 
@@ -35,8 +35,27 @@ Restart afterward. [Supported versions and installation](docs/usage.en.md#quick-
 ## How to use
 
 1. Open **SpecsRelay** in the sidebar, sign in to DeepSeek and discuss your idea.
-2. Select **Organize current conversation**, review the requirements and resolve open questions.
+2. Choose **DSH model (existing)**, the default, or **DeepSeek webpage**. Select **Organize current conversation**, review requirements and resolve open questions.
 3. Choose a project and select **Send to DSH and start**.
+
+## 0.12.0: webpage organization and local context
+
+- **DSH model (existing)** retains your configured model and optional long-conversation enhancement.
+- **DeepSeek webpage** sends the bundled analysis rules to the original conversation, waits for a completed reply, then extracts and validates Handoff v1 JSON. It allows at most two repair rounds. On failure, retry or explicitly choose the DSH model fallback (which calls the API). Web organization calls no DSH, Jev or Laya API; it requires a signed-in, available DeepSeek webpage and remains subject to its quotas and input limits. Instructions and repairs appear in the conversation. Cancel stops subsequent plugin steps; it does not retract messages or stop the website's own generation.
+- During organization the page may request read-only project context. The sidebar displays the current DSH project, operations and relative paths. Only **Confirm read and send back** reads the requested content and sends it to DeepSeek. Denial tells the page to leave missing facts unresolved. The current DSH session determines the project boundary, never a path proposed by the webpage.
+
+A request reply must consist solely of up to three tags, with attributes in this order:
+
+```xml
+<specsrelay-request type="read_file" path="README.md"/>
+<specsrelay-request type="list_dir" path="src"/>
+```
+
+Only project-relative paths and UTF-8 text are supported. Escapes, hidden directories, sensitive files such as `.env`, symlinks, hard links and suspected credentials are rejected. Limits: 32 KiB/file, 64 KiB/round, 200 entries/directory and three rounds. Every round needs new consent; confirmations cannot be replayed. Filename/content checks cannot detect every business secret: approve only material suitable for sending to DeepSeek. No shell execution or file-writing protocol exists.
+
+**Continuation compression** removes adjacent repeated paragraphs within a turn and long code blocks before the existing continuation model extracts conclusions, confirmed decisions, unresolved questions and necessary next steps. Packet fields, original-source fingerprints and verify-first execution rules are preserved. The new session's handoff message reports original → prepared input → packet character counts, excluding execution instructions. Counts use JavaScript string length, not tokens; a structured packet can exceed a very short source. Continuation still uses the DSH model and is separate from zero-API webpage organization.
+
+Developer validation: `node --test`. Automated coverage uses simulated pages/models and temporary projects. Signed-in webpage selectors, completion indicators and end-to-end semantic quality still require manual checks in both Desktop clients.
 
 ## Documentation
 
