@@ -29,7 +29,7 @@ test("0.12 keeps descriptor/protocol/ingress and original organizer routes worki
   const descriptorFile = path.join(home, "dsh-deepseek-bridge.json");
   const descriptor = JSON.parse(await readFile(descriptorFile, "utf8"));
   assert.equal(descriptor.protocolVersion, 1); assert.equal(PROTOCOL_VERSION, 1);
-  assert.equal(descriptor.pluginVersion, "0.12.0"); assert.equal(PLUGIN_VERSION, "0.12.0");
+  assert.equal(descriptor.pluginVersion, "0.12.1"); assert.equal(PLUGIN_VERSION, "0.12.1");
   assert.deepEqual(Object.keys(descriptor).sort(), ["protocolVersion", "pluginVersion", "product", "host", "port", "token", "pid", "createdAt"].sort());
   assert.match(descriptor.token, /^[a-f0-9]{64}$/);
   if (process.platform !== "win32") assert.equal((await stat(descriptorFile)).mode & 0o777, 0o600);
@@ -44,13 +44,22 @@ test("0.12 keeps descriptor/protocol/ingress and original organizer routes worki
   assert.equal((await request("organizer-settings", { mode: "web" }, "PUT")).status, 200);
   assert.equal((await request("organizer-settings", null, "GET")).data.settings.mode, "web");
   assert.equal((await request("organizer-settings", { mode: "auto" }, "PUT")).status, 400);
-  for (const operation of ["start", "step", "approve", "cancel"]) {
+  for (const operation of ["start", "step", "approve", "cancel", "heartbeat"]) {
     assert.equal((await request(`web-organizer/${operation}`, {}, "POST", { origin: "https://chat.deepseek.com" })).status, 403);
     assert.equal((await request(`web-organizer/${operation}`, null, "GET")).status, 405);
   }
   const capture = { url: "https://chat.deepseek.com/a/chat/s/test", messages: [{ role: "user", content: "做离线笔记" }] };
   const started = await request("web-organizer/start", { sessionId: "s", capture }, "POST", { origin: "dsh-app://app" });
   assert.equal(started.status, 200); assert.equal(apiCalls, 0);
+  assert.equal((await request("web-organizer/heartbeat", { sessionId: "s", runId: started.data.runId })).status, 200);
+  assert.equal((await request("web-organizer/heartbeat", { sessionId: "other", runId: started.data.runId })).status, 400);
+  const recaptured = await request("browser/capture", { capture: { ...capture, messages: [...capture.messages,
+    { role: "user", content: "【SpecsRelay 整理 older】\nLOCAL_RETURN_PRIVATE" },
+    { role: "assistant", content: "AUTOMATION_JSON_PRIVATE" },
+    { role: "user", content: "Export support" }] } });
+  assert.equal(recaptured.status, 200);
+  assert.match(recaptured.data.item.transcript, /Export support/);
+  assert.doesNotMatch(JSON.stringify(recaptured.data), /LOCAL_RETURN_PRIVATE|AUTOMATION_JSON_PRIVATE/);
   assert.equal((await request("web-organizer/approve", { sessionId: "s", runId: started.data.runId, confirmed: true })).status, 400);
   await request("web-organizer/cancel", { sessionId: "s", runId: started.data.runId });
   assert.equal((await request("organize", { sessionId: "s", text: "做离线笔记" })).status, 200);

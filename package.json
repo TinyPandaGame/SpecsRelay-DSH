@@ -1,6 +1,6 @@
 {
   "name": "@specsrelay/dsh-deepseek",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "description": "Native DeepSeek conversation capture, requirement analysis, and DSH Desktop handoff.",
   "type": "module",
   "main": "index.js",

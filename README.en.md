@@ -38,6 +38,17 @@ Restart afterward. [Supported versions and installation](docs/usage.en.md#quick-
 2. Choose **DSH model (existing)**, the default, or **DeepSeek webpage**. Select **Organize current conversation**, review requirements and resolve open questions.
 3. Choose a project and select **Send to DSH and start**.
 
+## 0.12.1: webpage organization fixes
+
+- Locate icon-only send/stop controls within the composer, excluding attachment/thinking/search toggles. Ambiguous candidates fail without clicking.
+- Completion requires an enabled send control, the last turn's own toolbar and stable content for at least four seconds. Code-block copy controls do not count. Developers can set `createWebOrganizer({ stableWindowMs })` (default/minimum 4000 ms). Unknown structures or disabled controls wait and eventually time out instead of guessing.
+- Recapture, API organization, repeated webpage organization and continuation filter automation/file-return turns and their assistant replies before enhancement or model calls. Legacy unstructured imports conservatively omit everything after an automation marker to prevent forged headers inside file text; recapture preserves later genuine turns. This does not delete DeepSeek history: the webpage service still holds previously approved data.
+- Consent waiting does not consume the three-minute per-step deadline. UI heartbeats run every 20 seconds; more than 60 seconds without one releases the lock and invalidates old consent. Close, sleep or prolonged disconnection requires a new run.
+- Single-quoted read tags or surrounding prose enter the shared two-repair budget without reading files. A fourth context request asks for a final Handoff instead; missing facts remain for local inspection.
+- Share the requirement quality policy with Chrome. Organizer output drops null optional source fields, rejects other non-string values and permits at most three clarification questions. Legacy Handoff 1.0 imports, PROTOCOL_VERSION=1 and descriptor fields remain compatible.
+
+Validation: 151 automated tests and eight live Chrome contract comparisons pass. Simulated webpages are not real-client acceptance. The CUA helper could not start, so signed-in official/community verification remains pending. See [security follow-ups](docs/security-followups.md) for legacy origin checks and directory race limits, and the [independent review prompt](docs/review-0.12.1.md) for commands and manual steps.
+
 ## 0.12.0: webpage organization and local context
 
 - **DSH model (existing)** retains your configured model and optional long-conversation enhancement.
