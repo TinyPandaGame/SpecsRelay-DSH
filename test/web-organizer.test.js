@@ -231,3 +231,31 @@ test("disconnected leases release automatically and stale heartbeats/consents ca
   assert.equal(app.service.heartbeat({ ...next, sessionId: "s" }).alive, true);
   app.service.dispose(); assert.equal(cleared, true);
 });
+
+test("slightly malformed context tags enter bounded repair, never consent or reading", async () => {
+  for (const content of ["<specsrelay-request type='read_file' path='README.md'/>",
+    '先看文件：<specsrelay-request type="read_file" path="README.md"/> 谢谢']) {
+    const app = harness(true, async () => assert.fail("must not read"));
+    let action = await app.start();
+    for (let round = 0; round < 2; round++) {
+      action = await app.response(action, content);
+      assert.equal(action.phase, "send"); assert.match(action.expression, /双引号/);
+    }
+    await assert.rejects(app.response(action, content), /两轮修正/);
+  }
+});
+test("fourth read round requests the final handoff without a fourth consent/read", async () => {
+  let reads = 0;
+  const app = harness(true, async () => { reads++; return [{ content: "facts" }]; });
+  const content = '<specsrelay-request type="read_file" path="README.md"/>';
+  let action = await app.start();
+  for (let round = 0; round < 3; round++) {
+    const approval = await app.response(action, content);
+    assert.equal(approval.phase, "approval");
+    action = await app.service.approve({ ...approval, sessionId: "s", confirmed: true,
+      probe: { url, reply: content, markerFound: true, completed: true, sendReady: true, streaming: false } });
+  }
+  action = await app.response(action, content);
+  assert.equal(action.phase, "send"); assert.match(action.expression, /最终完整 Handoff/); assert.equal(reads, 3);
+  assert.equal((await app.response(action, JSON.stringify(handoff))).done, true);
+});

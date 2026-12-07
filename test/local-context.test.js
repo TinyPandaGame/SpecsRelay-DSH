@@ -17,7 +17,7 @@ const confirmed = { confirmed: true };
 test("protocol accepts only bounded standalone tags, never examples or extra operations", () => {
   assert.deepEqual(parseLocalContextRequests('<specsrelay-request type="read_file" path="README.md"/>'), [read("README.md")]);
   assert.equal(parseLocalContextRequests('{"objective":"normal"}'), null);
-  assert.equal(parseLocalContextRequests('Example: <specsrelay-request type="read_file" path="README.md"/>'), null);
+  assert.throws(() => parseLocalContextRequests('Example: <specsrelay-request type="read_file" path="README.md"/>'), error => error.code === "LOCAL_CONTEXT_FORMAT");
   assert.equal(parseLocalContextRequests(JSON.stringify({ context: '<specsrelay-request type="read_file" path="README.md"/>' })), null);
   for (const text of [
     '<specsrelay-request type="exec" path="echo"/>',
