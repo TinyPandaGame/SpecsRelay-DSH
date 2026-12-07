@@ -15,7 +15,7 @@ function harness(official = true, readContext, options = {}) {
     evaluate: async expression => { expressions.push(expression); return pending ?? capture; }
   }) });
   const service = createWebOrganizer({ browser, loadSkill: async () => ({ content: "TEST_SKILL_RULES" }),
-    sourcePrompt: (_text, request) => JSON.stringify(request.previousHandoff), sessionProject: () => project, now: () => time, readContext, ...options });
+    sourcePrompt: (text, request) => text + JSON.stringify(request.previousHandoff), sessionProject: () => project, now: () => time, readContext, ...options });
   const start = (extra = {}) => service.start({ sessionId: "s", ...(official ? { capture } : {}), ...extra });
   const step = (action, result) => { pending = result; return service.step({ sessionId: "s", runId: action.runId, sequence: action.sequence, ...(official ? { result } : {}) }); };
   const response = async (action, content, overrides = {}) => {
@@ -190,4 +190,16 @@ test("structured capture may remove toolbar labels, but a changing post-capture 
     if (changed) await assert.rejects(app.step(action, { ...probe, reply: content + "changed" }), /抓取期间/);
     else assert.equal((await app.step(action, probe)).done, true);
   }
+});
+
+test("another web organization sends only clean source, not earlier local returns", async () => {
+  const app = harness();
+  const action = await app.start({ capture: { url, messages: [
+    { role: "user", content: "要求离线" },
+    { role: "user", content: "【SpecsRelay 整理 previous】\nFILE_PRIVATE_CONTENT" },
+    { role: "assistant", content: "JSON_PRIVATE_CONTENT" },
+    { role: "user", content: "另外支持导出" }
+  ] } });
+  assert.match(action.expression, /要求离线/); assert.match(action.expression, /另外支持导出/);
+  assert.doesNotMatch(action.expression, /FILE_PRIVATE_CONTENT|JSON_PRIVATE_CONTENT/);
 });

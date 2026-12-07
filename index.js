@@ -1,3 +1,4 @@
+import { filterOrganizerTranscript, filterOrganizerCapture } from "./lib/organizer-content.js";
 import { createServer } from "node:http";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
@@ -743,7 +744,7 @@ function validateClarifications(value, questions) {
 }
 
 function buildOrganizerSourcePrompt(importedText, request) {
-  const safeConversation = importedText.replaceAll(
+  const safeConversation = filterOrganizerTranscript(importedText).replaceAll(
     "</deepseek_conversation>",
     "[escaped DeepSeek conversation boundary]"
   );
@@ -809,11 +810,11 @@ ${revisionInstruction.replaceAll(
  */
 export async function organizeImportedContext(ctx, request, { enhancement } = {}) {
   const sessionId = optionalBoundedString(request?.sessionId, "Session id", 160);
-  const importedText = boundedString(
+  const importedText = filterOrganizerTranscript(boundedString(
     request?.text,
     "Imported conversation",
     MAX_IMPORTED_CONTEXT_CHARS
-  );
+  ));
   const fallbackRoute = resolveOrganizerRoute(ctx, sessionId);
   const signal = AbortSignal.timeout(ORGANIZER_TIMEOUT_MS);
   const skillSystem = await skillAugmentedSystem(
@@ -1278,7 +1279,7 @@ function registerBrowserRoutes(ctx, inbox, captures, browser, workspaces, autoCo
       try {
         const value = req.headers["content-type"]?.includes("application/json")
           ? await readJsonBody(req, MAX_OFFICIAL_CAPTURE_BODY_BYTES) : undefined;
-        const item = value?.capture ? officialCapture(value.capture) : await browser.capture();
+        const item = filterOrganizerCapture(value?.capture ? officialCapture(value.capture, true) : await browser.capture({ includeMessages: true }));
         jsonResponse(res, 200, { item });
       } catch (error) {
         jsonResponse(res, 400, {
