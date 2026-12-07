@@ -4,9 +4,10 @@ import { runInNewContext } from "node:vm";
 import test from "node:test";
 import { createWebOrganizer, organizerSettings, buildReplyProbeExpression, isWebOrganizerRequestAllowed } from "../lib/web-organizer.js";
 import { createDesktopBrowserHost } from "../lib/native-browser.js";
+import { composerFixture } from "./fixtures/composer.js";
 const url = "https://chat.deepseek.com/a/chat/s/test";
 const handoff = { ...JSON.parse(await readFile(new URL("fixtures/long-conversation-handoff.json", import.meta.url))), open_questions: [], ready_for_execution: true };
-function harness(official = true, readContext) {
+function harness(official = true, readContext, options = {}) {
   let time = 0, project = "/project", pending;
   const expressions = [];
   const capture = { url, messages: [{ role: "user", content: "做离线笔记" }] };
@@ -14,15 +15,15 @@ function harness(official = true, readContext) {
     evaluate: async expression => { expressions.push(expression); return pending ?? capture; }
   }) });
   const service = createWebOrganizer({ browser, loadSkill: async () => ({ content: "TEST_SKILL_RULES" }),
-    sourcePrompt: (_text, request) => JSON.stringify(request.previousHandoff), sessionProject: () => project, now: () => time, readContext });
+    sourcePrompt: (_text, request) => JSON.stringify(request.previousHandoff), sessionProject: () => project, now: () => time, readContext, ...options });
   const start = (extra = {}) => service.start({ sessionId: "s", ...(official ? { capture } : {}), ...extra });
   const step = (action, result) => { pending = result; return service.step({ sessionId: "s", runId: action.runId, sequence: action.sequence, ...(official ? { result } : {}) }); };
   const response = async (action, content, overrides = {}) => {
     const marker = action.expression.match(/【SpecsRelay 整理 [a-f0-9-]+】/)[0];
     action = await step(action, { url, sent: true });
-    const probe = { url, markerFound: true, reply: content, streaming: false, completed: true, ...overrides };
+    const probe = { url, markerFound: true, reply: content, streaming: false, completed: true, sendReady: true, ...overrides };
     action = await step(action, probe);
-    time += 2100;
+    time += 4100;
     action = await step(action, probe);
     if (action.phase !== "capture") return action;
     action = await step(action, { url, messages: [...capture.messages,
@@ -86,17 +87,45 @@ test("settings default to DSH and reject unsupported modes", () => {
   assert.deepEqual(organizerSettings({ mode: "web" }), { mode: "web" });
   assert.throws(() => organizerSettings({ mode: "automatic" }), /无效/);
 });
-test("probe uses the final assistant turn and explicit completion controls", () => {
-  const copy = { getClientRects: () => [1], getAttribute: () => "copy", textContent: "" };
-  const user = { innerText: "marker", querySelector: () => null };
-  const answer = { innerText: "answer" };
-  const last = { querySelector: () => answer, querySelectorAll: () => [copy] };
-  const result = runInNewContext(buildReplyProbeExpression("marker"), { location: { href: url }, document: {
-    querySelectorAll: selector => selector.includes("virtual-list") ? [user, last] : [copy], querySelector: () => null
-  } });
-  assert.equal(result.completed, true);
-  assert.equal(result.markerFound, true);
-  assert.equal(result.reply, "answer");
+test("probe excludes early code copy and requires the last turn's own toolbar", () => {
+  for (const codeOnly of [true, false]) for (const stop of [true, false]) {
+    const editor = {};
+    composerFixture(editor, { stop });
+    const copy = { getClientRects: () => [1], getAttribute: () => "copy", textContent: "", closest: () => null };
+    const codeCopy = { ...copy, closest: () => ({}) };
+    const user = { innerText: "marker", querySelector: () => null };
+    const answer = { innerText: "answer", contains: node => node === codeCopy };
+    const last = { querySelector: () => answer, querySelectorAll: () => codeOnly ? [codeCopy] : [codeCopy, copy] };
+    const result = runInNewContext(buildReplyProbeExpression("marker"), { location: { href: url }, document: {
+      querySelectorAll: selector => selector.includes("virtual-list") ? [user, last] : [], querySelector: () => editor
+    } });
+    assert.equal(result.completed, !codeOnly);
+    assert.equal(result.sendReady, !stop);
+    assert.equal(result.streaming, stop);
+    assert.equal(result.markerFound, true);
+    assert.equal(result.reply, "answer");
+  }
+});
+test("long generation pauses and disabled send never satisfy stability", async () => {
+  for (const state of [{ streaming: true, sendReady: false }, { streaming: false, sendReady: false }, { completed: false }]) {
+    const app = harness();
+    let action = await app.step(await app.start(), { url, sent: true });
+    const probe = { url, markerFound: true, reply: "unchanged code", completed: true, streaming: false, sendReady: true, ...state };
+    action = await app.step(action, probe); app.advance(12000);
+    action = await app.step(action, probe);
+    assert.equal(action.phase, "wait");
+    const final = { ...probe, streaming: false, sendReady: true, completed: true };
+    action = await app.step(action, final); app.advance(3999);
+    action = await app.step(action, final); assert.equal(action.phase, "wait");
+    app.advance(1); assert.equal((await app.step(action, final)).phase, "capture");
+  }
+});
+test("stability window is configurable with a four second minimum", async () => {
+  assert.throws(() => harness(true, undefined, { stableWindowMs: 3999 }), /4000/);
+  const app = harness(true, undefined, { stableWindowMs: 6000 });
+  let action = await app.response(await app.start(), JSON.stringify(handoff));
+  assert.equal(action.phase, "wait"); app.advance(1900);
+  assert.equal((await app.step(action, { url, markerFound: true, reply: JSON.stringify(handoff), streaming: false, completed: true, sendReady: true })).phase, "capture");
 });
 
 for (const official of [true, false]) test(`${official ? "official" : "native"} local requests pause until matching user confirmation`, async () => {
@@ -111,7 +140,7 @@ for (const official of [true, false]) test(`${official ? "official" : "native"} 
   await assert.rejects(app.step(approval, {}), /必须先/);
   await assert.rejects(app.service.approve({ ...approval, sessionId: "s", approvalId: "wrong", confirmed: true }), /确认已失效/);
   assert.equal(reads, 0);
-  const probe = { url, markerFound: true, reply: content, streaming: false, completed: true };
+  const probe = { url, markerFound: true, reply: content, streaming: false, completed: true, sendReady: true };
   app.setPage(probe);
   const sent = await app.service.approve({ ...approval, sessionId: "s", confirmed: true, probe });
   assert.equal(reads, 1); assert.match(sent.expression, /safe project facts/);
@@ -125,7 +154,7 @@ test("denial, changed page and expired consent never read files", async () => {
     const content = '<specsrelay-request type="list_dir" path="src"/>';
     const approval = await app.response(await app.start(), content);
     const request = { ...approval, sessionId: "s", confirmed: mode !== "deny",
-      probe: { url: mode === "changed" ? url + "-other" : url, markerFound: true, reply: content, streaming: false, completed: true } };
+      probe: { url: mode === "changed" ? url + "-other" : url, markerFound: true, reply: content, streaming: false, completed: true, sendReady: true } };
     if (mode === "expired") app.advance(600001);
     if (mode === "deny") assert.match((await app.service.approve(request)).expression, /未执行读取/);
     else await assert.rejects(app.service.approve(request));
@@ -155,8 +184,8 @@ test("structured capture may remove toolbar labels, but a changing post-capture 
     const marker = action.expression.match(/【SpecsRelay 整理 [a-f0-9-]+】/)[0];
     action = await app.step(action, { url, sent: true });
     const content = JSON.stringify(handoff);
-    const probe = { url, markerFound: true, streaming: false, completed: true, reply: "JSON\n复制\n" + content };
-    action = await app.step(action, probe); app.advance(2100); action = await app.step(action, probe);
+    const probe = { url, markerFound: true, streaming: false, completed: true, sendReady: true, reply: "JSON\n复制\n" + content };
+    action = await app.step(action, probe); app.advance(4100); action = await app.step(action, probe);
     action = await app.step(action, { url, messages: [{ role: "user", content: marker }, { role: "assistant", content: "```json\n" + content + "\n```" }] });
     if (changed) await assert.rejects(app.step(action, { ...probe, reply: content + "changed" }), /抓取期间/);
     else assert.equal((await app.step(action, probe)).done, true);
