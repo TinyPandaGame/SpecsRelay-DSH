@@ -1,7 +1,7 @@
 // Small DOM fixture: pure SVG controls plus real semantic toggles, no test IDs.
-export function composerFixture(editor, { disabled = () => false, click = () => {}, ambiguous = false, missing = false, stop = false, named = false } = {}) {
+export function composerFixture(editor, { disabled = () => false, click = () => {}, ambiguous = false, missing = false, stop = false, named = false, roundedStop = false } = {}) {
   const rect = (left, top, width = 32, height = 32) => ({ left, top, width, height, right: left + width, bottom: top + height });
-  const icon = (square = false) => ({ tagName: square ? "rect" : "path", getAttribute: key => key === "d" ? "M12 19V5m-7 7 7-7 7 7" : null, getBBox: () => ({ width: 12, height: 12 }) });
+  const icon = (square = false) => ({ tagName: square && !roundedStop ? "rect" : "path", getAttribute: key => key === "d" ? (roundedStop ? "M2 0h8c1 0 2 1 2 2v8c0 1-1 2-2 2H2c-1 0-2-1-2-2V2c0-1 1-2 2-2z" : "M12 19V5m-7 7 7-7 7 7") : null, getBBox: () => ({ width: 12, height: 12 }), getTotalLength: () => 46 });
   const button = (left, attrs = {}, square = false) => ({ textContent: "", disabled: false,
     getClientRects: () => [rect(left, 100)], getBoundingClientRect: () => rect(left, 100),
     getAttribute: key => attrs[key] ?? null, hasAttribute: key => key in attrs,

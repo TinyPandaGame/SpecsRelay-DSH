@@ -259,3 +259,13 @@ test("fourth read round requests the final handoff without a fourth consent/read
   assert.equal(action.phase, "send"); assert.match(action.expression, /最终完整 Handoff/); assert.equal(reads, 3);
   assert.equal((await app.response(action, JSON.stringify(handoff))).done, true);
 });
+
+test("rounded path stop icons and disabled send controls remain generating", () => {
+  for (const options of [{ stop: true, roundedStop: true }, { disabled: () => true }]) {
+    const editor = {}; composerFixture(editor, options);
+    const result = runInNewContext(buildReplyProbeExpression("marker"), { location: { href: url }, document: {
+      querySelector: () => editor, querySelectorAll: () => []
+    } });
+    assert.equal(result.streaming, true); assert.equal(result.sendReady, false);
+  }
+});
