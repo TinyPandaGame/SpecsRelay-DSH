@@ -1099,7 +1099,7 @@ function registerBrowserRoutes(ctx, inbox, captures, browser, workspaces, autoCo
     browser, loadSkill: loadPackagedRequirementSkill, sourcePrompt: buildOrganizerSourcePrompt,
     sessionProject: (id) => ctx.agents.get(id)?.session?.header?.cwd || ""
   });
-  const disposeWebOrganizer = ["start", "step", "approve", "cancel"].map((operation) => ctx.webServer.register({
+  const disposeWebOrganizer = ["start", "step", "approve", "cancel", "heartbeat"].map((operation) => ctx.webServer.register({
     kind: "exact", path: `/specsrelay/v1/web-organizer/${operation}`,
     handler: async (req, res) => {
       if (!requireBrowserClient(req, res)) return;

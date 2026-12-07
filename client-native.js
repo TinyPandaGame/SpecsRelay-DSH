@@ -1503,6 +1503,7 @@ ${listLines(handoff.open_questions)}`;
           const run = webRun.current;
           if (!run) return;
           run.cancelled = true;
+          clearInterval(run.heartbeat);
           run.resolveApproval?.(undefined);
           setContextApproval(undefined);
           if (run.id) void browserRequest("/web-organizer/cancel", { runId: run.id, sessionId: run.sessionId }).catch(() => {});
@@ -1885,6 +1886,20 @@ ${listLines(handoff.open_questions)}`;
                   sessionId, sourceUrl: sourceItems[0]?.url, capture, ...extra
                 });
                 run.id = step.runId;
+                run.heartbeat = setInterval(() => {
+                  if (run.finished || run.cancelled) return;
+                  void fetch(`${API}/web-organizer/heartbeat`, {
+                    method: "POST", headers: { "content-type": "application/json" },
+                    body: JSON.stringify({ runId: run.id, sessionId }), signal: AbortSignal.timeout(10000)
+                  }).then(response => {
+                    if (!response.ok) throw new Error("网页整理连接已失效，请重新开始。");
+                  }).catch(() => {
+                    if (run.finished || run.cancelled) return;
+                    run.cancelled = true;
+                    run.resolveApproval?.(undefined);
+                    clearInterval(run.heartbeat);
+                  });
+                }, 20000);
                 while (!step.done) {
                   if (run.cancelled) throw new Error("网页整理已取消。");
                   if (step.phase === "approval") {
@@ -1914,6 +1929,7 @@ ${listLines(handoff.open_questions)}`;
                 data = step;
               } finally {
                 run.finished = true;
+                clearInterval(run.heartbeat);
                 if (run.id) void browserRequest("/web-organizer/cancel", { runId: run.id, sessionId }).catch(() => {});
               }
             } else {

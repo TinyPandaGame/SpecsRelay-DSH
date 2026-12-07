@@ -65,7 +65,7 @@ test("does not capture streaming, stale, unfinished or paused answers", async ()
     const app = harness();
     const step = await app.response(await app.start(), JSON.stringify(handoff), overrides);
     assert.equal(step.phase, "wait");
-    app.advance(181000);
+    for (let index = 0; index < 4; index++) { app.advance(46000); app.service.heartbeat({ ...step, sessionId: "s" }); }
     await assert.rejects(app.step(step, { url, ...overrides }), /超时/);
   }
 });
@@ -202,4 +202,32 @@ test("another web organization sends only clean source, not earlier local return
   ] } });
   assert.match(action.expression, /要求离线/); assert.match(action.expression, /另外支持导出/);
   assert.doesNotMatch(action.expression, /FILE_PRIVATE_CONTENT|JSON_PRIVATE_CONTENT/);
+});
+
+test("confirmation wait with heartbeats is excluded from step deadlines", async () => {
+  let reads = 0;
+  const app = harness(true, async () => { reads++; return [{ content: "facts" }]; });
+  const content = '<specsrelay-request type="read_file" path="README.md"/>';
+  const approval = await app.response(await app.start(), content);
+  for (let minute = 0; minute < 20; minute++) {
+    app.advance(50000); app.service.heartbeat({ ...approval, sessionId: "s" });
+  }
+  assert.equal(reads, 0);
+  const send = await app.service.approve({ ...approval, sessionId: "s", confirmed: true,
+    probe: { url, reply: content, markerFound: true, streaming: false, completed: true, sendReady: true } });
+  assert.equal(send.phase, "send"); assert.equal(reads, 1);
+  assert.equal((await app.response(send, JSON.stringify(handoff))).done, true);
+});
+test("disconnected leases release automatically and stale heartbeats/consents cannot revive them", async () => {
+  let sweep, cleared = false, reads = 0;
+  const app = harness(true, async () => { reads++; }, { schedule: callback => { sweep = callback; return 7; }, unschedule: timer => { assert.equal(timer, 7); cleared = true; } });
+  const approval = await app.response(await app.start(), '<specsrelay-request type="list_dir" path="src"/>');
+  app.advance(60001); sweep();
+  assert.throws(() => app.service.heartbeat({ ...approval, sessionId: "s" }), /失效/);
+  const next = await app.start();
+  await assert.rejects(app.service.approve({ ...approval, sessionId: "s", confirmed: true }), /失效/);
+  assert.throws(() => app.service.heartbeat({ ...next, sessionId: "other" }), /失效/);
+  assert.equal(reads, 0);
+  assert.equal(app.service.heartbeat({ ...next, sessionId: "s" }).alive, true);
+  app.service.dispose(); assert.equal(cleared, true);
 });

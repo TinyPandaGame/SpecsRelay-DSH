@@ -10,7 +10,8 @@ function* elements(node) {
 }
 async function harness({ failWeb = false, approval = false } = {}) {
   const source = await readFile(new URL("../client-native.js", import.meta.url), "utf8");
-  const slots = new Map(), states = [], refs = [], requests = [];
+  const slots = new Map(), states = [], refs = [], requests = [], timers = new Map();
+  let timerId = 0;
   let plugin, phase = "shortcut", cursor = 0, refCursor = 0, steps = 0;
   const handoff = { title: "test", objective: "notes", open_questions: [], ready_for_execution: false };
   const react = {
@@ -26,6 +27,8 @@ async function harness({ failWeb = false, approval = false } = {}) {
   };
   runInNewContext(source, {
     URLSearchParams, AbortSignal, setTimeout: callback => { callback(); },
+    setInterval: (callback, ms) => { assert.equal(ms, 20000); timers.set(++timerId, callback); return timerId; },
+    clearInterval: id => timers.delete(id),
     window: { location: { search: "?dsh-desktop-mode=compatibility&dsh-desktop-platform=darwin" } },
     fetch: async (url, options = {}) => {
       const body = options.body ? JSON.parse(options.body) : {};
@@ -59,7 +62,7 @@ async function harness({ failWeb = false, approval = false } = {}) {
   const render = () => { cursor = 0; refCursor = 0; return [...elements(view.type(view.props))]; };
   const button = text => render().find(node => node.type === "button" && node.children.includes(text));
   const mode = () => render().find(node => node.props?.["aria-label"] === "整理方式");
-  return { requests, render, button, mode };
+  return { requests, render, button, mode, timers };
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
 test("web selection uses only page routes; failure requires explicit API fallback click", async () => {
@@ -78,9 +81,15 @@ for (const approved of [true, false]) test(`local context ${approved ? "approval
   const pending = app.button("整理当前对话").props.onClick(); await tick();
   assert.equal(app.requests.filter(item => item.url.endsWith("/web-organizer/approve")).length, 0);
   assert.ok(app.render().some(node => node.children?.includes("读取文件：README.md")));
+  assert.equal(app.timers.size, 1);
+  for (const heartbeat of app.timers.values()) heartbeat();
+  await tick();
+  assert.equal(app.requests.filter(item => item.url.endsWith("/web-organizer/heartbeat")).length, 1);
+  assert.equal(app.requests.filter(item => item.url.endsWith("/web-organizer/approve")).length, 0);
   app.button(approved ? "确认读取并回发" : "拒绝读取").props.onClick();
   await pending; await tick();
   const calls = app.requests.filter(item => item.url.endsWith("/web-organizer/approve"));
+  assert.equal(app.timers.size, 0);
   assert.equal(calls.length, 1); assert.equal(calls[0].body.confirmed, approved);
   assert.equal(calls[0].body.approvalId, "consent");
   assert.equal(app.requests.filter(item => item.url.endsWith("/organize")).length, 0);
