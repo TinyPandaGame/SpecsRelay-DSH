@@ -47,7 +47,7 @@ Restart afterward. [Supported versions and installation](docs/usage.en.md#quick-
 - Single-quoted read tags or surrounding prose enter the shared two-repair budget without reading files. A fourth context request asks for a final Handoff instead; missing facts remain for local inspection.
 - Share the requirement quality policy with Chrome. Organizer output drops null optional source fields, rejects other non-string values and permits at most three clarification questions. Legacy Handoff 1.0 imports, PROTOCOL_VERSION=1 and descriptor fields remain compatible.
 
-Validation: 151 automated tests and eight live Chrome contract comparisons pass. Simulated webpages are not real-client acceptance. The CUA helper could not start, so signed-in official/community verification remains pending. See [security follow-ups](docs/security-followups.md) for legacy origin checks and directory race limits, and the [independent review prompt](docs/review-0.12.1.md) for commands and manual steps.
+Validation: 152 automated tests and eight live Chrome contract comparisons pass. Simulated webpages are not real-client acceptance. The CUA helper could not start, so signed-in official/community verification remains pending. See [security follow-ups](docs/security-followups.md) for legacy origin checks and directory race limits, and the [independent review prompt](docs/review-0.12.1.md) for commands and manual steps.
 
 ## 0.12.0: webpage organization and local context
 
@@ -76,4 +76,4 @@ Developer validation: `node --test`. Automated coverage uses simulated pages/mod
 
 ### Local context detection limits
 
-Filename checks also reject `*.env`, `env.*`, and `prod.env`. Content checks cover AWS secrets, password-bearing connection strings, Slack tokens, live keys, and GCP service-account private keys. Explicit placeholders such as `<your token>` are allowed. These are heuristics: split, encoded or obfuscated secrets, unsupported provider formats, very short passwords and confidential business data without credential patterns may be missed; realistic examples may be rejected. A passed check does not prove a file contains no secrets. Consent covers only the listed read and return operation.
+Filename checks also reject `*.env`, `env.*`, and `prod.env`. Content checks cover AWS secrets, password-bearing connection strings, Slack tokens, live keys, GCP service-account private keys, Bearer tokens, token_-prefixed values and SECRET_KEY assignments. Explicit placeholders such as `<your token>` are allowed. These are heuristics: split, encoded or obfuscated secrets, unsupported provider formats, very short passwords and confidential business data without credential patterns may be missed; realistic examples may be rejected. A passed check does not prove a file contains no secrets. Consent covers only the listed read and return operation.

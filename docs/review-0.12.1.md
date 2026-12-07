@@ -2,7 +2,7 @@
 
 请作为独立审查 Agent，审查 SpecsRelay-DSH 的 `codex/web-organizer-0-12` 分支 0.12.1。不要推送、发布或读取用户真实凭据；Chrome 仓库仅作只读对照，不修改。先读 AGENTS.md、README、双语 CHANGELOG，以及下列实现和相关测试。遵守仓库的 GitNexus 影响分析与提交规则。
 
-当前可复现基线：`node --test` 共 **151 项，151 通过，0 失败，0 跳过**；50 个 JavaScript 文件语法检查通过。另有 **8 组** Chrome 整理/旧导入契约和完整 spec-policy 字节对照。模拟 DOM、模拟宿主和临时文件测试不是实机端到端验证。此前 CUA 报 `failed to start helper: No such file or directory (os error 2)`，未能确认当前真实网页 DOM 或宿主版本。
+当前可复现基线：`node --test` 共 **152 项，152 通过，0 失败，0 跳过**；50 个 JavaScript 文件语法检查通过。另有 **8 组** Chrome 整理/旧导入契约和完整 spec-policy 字节对照。模拟 DOM、模拟宿主和临时文件测试不是实机端到端验证。此前 CUA 报 `failed to start helper: No such file or directory (os error 2)`，未能确认当前真实网页 DOM 或宿主版本。
 
 ## 逐项核对
 
@@ -43,4 +43,4 @@ Chrome 不在相邻路径时，将实时对照命令参数改为其真实根目�
 5. 在测试项目验证 ../ 越界、绝对/编码路径、隐藏文件、上述 env 命名、符号链接、硬链接、超大/二进制文件、目录替换和虚构凭据拒绝。用户未点击、拒绝、过期、重复确认都不得读取；单引号/说明文字进入修复，第四轮只请求最终 Handoff。
 6. 验证 JSON 错误最多修复两轮；失败后只有用户点击回退才调用 DSH 模型。核对 clarification 往返、continuation 新会话与原项目绑定、ingress /v1/captures 和 /v1/handoffs 的令牌校验、PROTOCOL_VERSION 和 bridge descriptor。避免为了回归而启动未经授权的实际 Agent 工作。
 
-输出：逐项“通过/失败/未验证”、具体证据、风险和未完成项。将模拟测试与真实网页登录验收分开。未能启动客户端、登录或缺少控件证据时标为未验证，不能从 151 项测试推导实机已通过。提出修复建议先说明增量价值、已有机制冲突和范围；未经要求不要推送或发布。
+输出：逐项“通过/失败/未验证”、具体证据、风险和未完成项。将模拟测试与真实网页登录验收分开。未能启动客户端、登录或缺少控件证据时标为未验证，不能从 152 项测试推导实机已通过。提出修复建议先说明增量价值、已有机制冲突和范围；未经要求不要推送或发布。

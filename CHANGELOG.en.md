@@ -7,11 +7,11 @@
 - Fix icon-only composer send detection with semantic priority and scoped structure/SVG/position fallback. Exclude attachment/thinking/search toggles and fail on ambiguity.
 - Share send/stop state detection, including square and rounded SVG paths. Require the last turn's own toolbar, an enabled send control and at least four seconds of stable content; code-block copy controls and generation pauses cannot finish a run.
 - Filter organizer, repair and local-return turns with their following replies before recapture, API/enhancement, repeated webpage organization and continuation. Legacy marked text omits its ambiguous tail; recapture retains later genuine discussion.
-- Add AWS, password connection strings, Slack, live keys, GCP service accounts and environment filenames to credential checks while allowing explicit placeholders. Recheck directory inode/dev around enumeration and document heuristic/race limits.
+- Add AWS, password connection strings, Slack, live keys, GCP service accounts and environment filenames to credential checks, keep the 0.12.0 Bearer, token_…, sk-… and SECRET_KEY detection, and allow explicit placeholders. Recheck directory inode/dev around enumeration and document heuristic/race limits.
 - Use per-step deadlines excluding consent waiting. UI heartbeats every 20 seconds release the lease after more than 60 seconds of silence. Slightly malformed read tags use the two-repair budget; a fourth request asks for a final Handoff without another read.
 - Align policy and organizer normalization with the project's Chrome implementation: string source guidance, optional null cleanup and a three-question budget. Add offline contract fixtures and an explicit cross-repository comparison command. Keep legacy imports, Handoff 1.0, PROTOCOL_VERSION=1, descriptor fields and zero-dependency ESM.
 - Record item 8 in docs/security-followups.md only; legacy origin hardening remains a separate task.
-- Validation: 151 automated tests pass with zero failures/skips; policy byte comparison and eight Chrome contract cases pass. Syntax and dry-run package checks pass. Signed-in official/community verification remains pending because the local CUA helper could not start; mock tests do not establish real-client acceptance.
+- Validation: 152 automated tests pass with zero failures/skips; policy byte comparison and eight Chrome contract cases pass. Syntax and dry-run package checks pass. Signed-in official/community verification remains pending because the local CUA helper could not start; mock tests do not establish real-client acceptance.
 
 ## 0.12.0 — 2026-12-06
 

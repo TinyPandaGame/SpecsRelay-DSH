@@ -85,6 +85,21 @@ test("blocks added credential families and environment filenames", async t => {
   const listing = await readApprovedContext(root, [{ type: "list_dir", path: "." }], confirmed);
   assert.doesNotMatch(listing[0].content, /env/i);
 });
+test("keeps 0.12.0 bearer, prefixed token, short sk- and SECRET_KEY coverage", async t => {
+  const { root } = await fixture(t);
+  const values = [
+    'curl -H "Authorization: Bearer FAKEfake0123456789abcdefFAKE" https://example.test',
+    "use token_FAKEfake0123456789abcd here", "api_key_FAKEfake0123456789abcd",
+    "key sk-FAKEfake012345678 end", "SECRET_KEY=FAKEfake0123456789", "DJANGO_SECRET_KEY = 'FAKEfake0123456789'"
+  ];
+  for (const value of values) {
+    await writeFile(path.join(root, "notes.md"), value);
+    await assert.rejects(readApprovedContext(root, [read("notes.md")], confirmed), /凭据/, value);
+  }
+  const documentation = 'Authorization: Bearer <your token>\nAuthorization: Bearer YOUR_ACCESS_TOKEN_HERE\nSECRET_KEY=<your secret>';
+  await writeFile(path.join(root, "notes.md"), documentation);
+  assert.equal((await readApprovedContext(root, [read("notes.md")], confirmed))[0].content, documentation);
+});
 test("documentation placeholders do not reject the whole file or mask a later real value", async t => {
   const { root } = await fixture(t);
   const documentation = `api_key: "<your token>"\npassword=<your password>\naws_secret_access_key=YOUR_SECRET_KEY\ntoken=process.env.TOKEN\npostgres://app:YOUR_PASSWORD@localhost/db\n{"type":"service_account","private_key":"<your key>"}`;

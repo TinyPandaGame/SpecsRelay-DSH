@@ -47,7 +47,7 @@ npx --yes github:TinyPandaGame/SpecsRelay-DSH install --app "/Applications/DSH D
 - 读取标签单引号或夹带说明进入最多两轮格式修复，不会直接读取；第 4 次读取请求改为要求网页输出最终 Handoff，缺失事实留待本地核对。
 - 两端共用需求质量策略；整理结果 source 的已知可选字段为 null 时自动省略，其他非字符串值报错，最多三个澄清问题。保持 Handoff 1.0 的旧导入语义、PROTOCOL_VERSION=1 和 bridge descriptor 字段。
 
-验证：151 项自动化测试通过，另有 8 组 Chrome 实时契约对照；模拟网页不等于实机通过。本轮 CUA helper 无法启动，官方版与社区版登录后的实机验收待完成。旧路由来源检查及目录竞态边界见[安全后续任务](docs/security-followups.md)。完整[独立审查提示词](docs/review-0.12.1.md)包含命令和人工步骤。
+验证：152 项自动化测试通过，另有 8 组 Chrome 实时契约对照；模拟网页不等于实机通过。本轮 CUA helper 无法启动，官方版与社区版登录后的实机验收待完成。旧路由来源检查及目录竞态边界见[安全后续任务](docs/security-followups.md)。完整[独立审查提示词](docs/review-0.12.1.md)包含命令和人工步骤。
 
 ## 0.12.0：网页整理与本地上下文
 
@@ -76,4 +76,4 @@ npx --yes github:TinyPandaGame/SpecsRelay-DSH install --app "/Applications/DSH D
 
 ### 本地资料识别边界
 
-文件名检查也拒绝 `*.env`、`env.*`、`prod.env`，内容检查包含 AWS secret、带密码的连接串、Slack token、live key 和 GCP 服务账号私钥。`<your token>` 等明确占位说明可以保留。检查是启发式规则：仍可能漏掉拆分/编码/混淆的密钥、未覆盖的服务格式、极短口令、无凭据特征的业务机密，也可能误拒绝看起来像真值的示例。不能据此断言文件无秘密；确认框只批准列出的本次读取和回发。
+文件名检查也拒绝 `*.env`、`env.*`、`prod.env`，内容检查包含 AWS secret、带密码的连接串、Slack token、live key、GCP 服务账号私钥、Bearer 令牌、token_ 前缀值和 SECRET_KEY 赋值。`<your token>` 等明确占位说明可以保留。检查是启发式规则：仍可能漏掉拆分/编码/混淆的密钥、未覆盖的服务格式、极短口令、无凭据特征的业务机密，也可能误拒绝看起来像真值的示例。不能据此断言文件无秘密；确认框只批准列出的本次读取和回发。
