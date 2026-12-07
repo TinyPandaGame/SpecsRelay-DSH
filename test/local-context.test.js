@@ -63,3 +63,33 @@ test("oversized, binary, credential-bearing and excessive directories are reject
   for (const name of ["one.txt", "two.txt", "three.txt"]) await writeFile(path.join(root, name), "汉".repeat(10000));
   await assert.rejects(readApprovedContext(root, [read("one.txt"), read("two.txt"), read("three.txt")], confirmed), /64 KiB/);
 });
+
+test("blocks added credential families and environment filenames", async t => {
+  const { root } = await fixture(t);
+  for (const name of ["prod.env", "app.env", "env.production", "ENV.local", "config.env.backup"]) {
+    await writeFile(path.join(root, name), "ordinary data");
+    await assert.rejects(readApprovedContext(root, [read(name)], confirmed), /敏感/);
+  }
+  const values = [
+    'aws_secret_access_key = "wJalrXUtnFEMI7MDENGbPxRfiCYEXAMPLEKEY12345"',
+    'postgresql://app:actual-password@db.internal/db',
+    'xox' + 'b-123456789012-123456789012-abcdefghijklmnopqrstuvwx',
+    'xox' + 'p-123456789012-123456789012-abcdefghijklmnopqrstuvwx',
+    'rk_' + 'live_1234567890abcdefghijklmn', 'sk_' + 'live_1234567890abcdefghijklmn',
+    JSON.stringify({ type: "service_account", private_key: "actual-private-material" })
+  ];
+  for (const value of values) {
+    await writeFile(path.join(root, "settings.txt"), value);
+    await assert.rejects(readApprovedContext(root, [read("settings.txt")], confirmed), /凭据/);
+  }
+  const listing = await readApprovedContext(root, [{ type: "list_dir", path: "." }], confirmed);
+  assert.doesNotMatch(listing[0].content, /env/i);
+});
+test("documentation placeholders do not reject the whole file or mask a later real value", async t => {
+  const { root } = await fixture(t);
+  const documentation = `api_key: "<your token>"\npassword=<your password>\naws_secret_access_key=YOUR_SECRET_KEY\ntoken=process.env.TOKEN\npostgres://app:YOUR_PASSWORD@localhost/db\n{"type":"service_account","private_key":"<your key>"}`;
+  await writeFile(path.join(root, "README.md"), documentation);
+  assert.equal((await readApprovedContext(root, [read("README.md")], confirmed))[0].content, documentation);
+  await writeFile(path.join(root, "README.md"), documentation + '\npassword="real-password-123"');
+  await assert.rejects(readApprovedContext(root, [read("README.md")], confirmed), /凭据/);
+});

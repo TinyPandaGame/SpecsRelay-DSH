@@ -62,3 +62,7 @@ npx --yes github:TinyPandaGame/SpecsRelay-DSH install --app "/Applications/DSH D
 [使用指南](docs/usage.md) · [可选增强配置（Jev / Laya）](docs/jev-features.md) · [数据与安全](docs/usage.md#数据与安全) · [更新记录](CHANGELOG.md)
 
 [MIT 开源](LICENSE) · 独立社区插件，非 DeepSeek 官方产品。
+
+### 本地资料识别边界
+
+文件名检查也拒绝 `*.env`、`env.*`、`prod.env`，内容检查包含 AWS secret、带密码的连接串、Slack token、live key 和 GCP 服务账号私钥。`<your token>` 等明确占位说明可以保留。检查是启发式规则：仍可能漏掉拆分/编码/混淆的密钥、未覆盖的服务格式、极短口令、无凭据特征的业务机密，也可能误拒绝看起来像真值的示例。不能据此断言文件无秘密；确认框只批准列出的本次读取和回发。

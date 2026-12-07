@@ -62,3 +62,7 @@ Developer validation: `node --test`. Automated coverage uses simulated pages/mod
 [User guide](docs/usage.en.md) · [Optional enhancement (Jev / Laya)](docs/jev-features.en.md) · [Data and security](docs/usage.en.md#data-and-security) · [Changelog](CHANGELOG.en.md)
 
 [MIT licensed](LICENSE) · Independent community plugin; not an official DeepSeek product.
+
+### Local context detection limits
+
+Filename checks also reject `*.env`, `env.*`, and `prod.env`. Content checks cover AWS secrets, password-bearing connection strings, Slack tokens, live keys, and GCP service-account private keys. Explicit placeholders such as `<your token>` are allowed. These are heuristics: split, encoded or obfuscated secrets, unsupported provider formats, very short passwords and confidential business data without credential patterns may be missed; realistic examples may be rejected. A passed check does not prove a file contains no secrets. Consent covers only the listed read and return operation.
