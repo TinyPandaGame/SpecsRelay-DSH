@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, mkdir, writeFile, symlink, link, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, symlink, link, rm, rename, opendir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseLocalContextRequests, readApprovedContext } from "../lib/local-context.js";
@@ -92,4 +92,28 @@ test("documentation placeholders do not reject the whole file or mask a later re
   assert.equal((await readApprovedContext(root, [read("README.md")], confirmed))[0].content, documentation);
   await writeFile(path.join(root, "README.md"), documentation + '\npassword="real-password-123"');
   await assert.rejects(readApprovedContext(root, [read("README.md")], confirmed), /凭据/);
+});
+
+test("directory identity is rechecked before consuming entries after an open race", async t => {
+  const { root, base } = await fixture(t);
+  let consumed = 0;
+  await assert.rejects(readApprovedContext(root, [{ type: "list_dir", path: "src" }], {
+    confirmed: true,
+    openDirectory: async target => {
+      const dir = await opendir(target);
+      await rename(target, path.join(root, "original-src"));
+      await symlink(base, target);
+      return { close: () => dir.close(), async *[Symbol.asyncIterator]() { consumed++; yield* dir; } };
+    }
+  }), /链接|变化/);
+  assert.equal(consumed, 0);
+});
+test("directory replacement by another inode is rejected even without a symlink", async t => {
+  const { root } = await fixture(t);
+  await assert.rejects(readApprovedContext(root, [{ type: "list_dir", path: "src" }], {
+    confirmed: true,
+    openDirectory: async target => {
+      const dir = await opendir(target); await rename(target, path.join(root, "original-src")); await mkdir(target); return dir;
+    }
+  }), /目录发生变化/);
 });
